@@ -3,14 +3,16 @@ import { AppModule } from './app.module';
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
-  const frontendUrl = process.env.FRONTEND_URL || 'http://localhost:3000';
-  const origins = frontendUrl.split(',').map((u) => u.trim());
+
   app.enableCors({
-    origin: origins.length ? origins : true,
+    origin: [
+      'http://localhost:3000',
+      'https://ai-chat-frontend-three.vercel.app',
+    ],
     credentials: true,
   });
+
   const port = process.env.PORT || 3001;
   await app.listen(port);
-  console.log(`Backend running on port ${port}`);
 }
 bootstrap();
