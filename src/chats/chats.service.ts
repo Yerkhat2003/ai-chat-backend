@@ -8,6 +8,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { AuthUser } from '../common/decorators/current-user.decorator';
 import { CreateChatDto } from './dto/create-chat.dto';
 import { QueryChatsDto } from './dto/query-chats.dto';
+import { UpdateChatDto } from './dto/update-chat.dto';
 
 @Injectable()
 export class ChatsService {
@@ -97,5 +98,23 @@ export class ChatsService {
 
     await this.prisma.chat.delete({ where: { id } });
     return { success: true };
+  }
+
+  async update(user: AuthUser, id: string, dto: UpdateChatDto) {
+    const chat = await this.prisma.chat.findUnique({ where: { id } });
+
+    if (!chat) {
+      throw new NotFoundException('Chat not found');
+    }
+
+    if (!this.isElevatedRole(user.role as Role) && chat.userId !== user.userId) {
+      throw new ForbiddenException('Access denied');
+    }
+
+    const title = dto.title.trim();
+    return this.prisma.chat.update({
+      where: { id },
+      data: { title },
+    });
   }
 }

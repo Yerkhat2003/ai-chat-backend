@@ -3,6 +3,7 @@ import {
   Controller,
   Delete,
   Get,
+  Patch,
   Param,
   Post,
   Query,
@@ -25,6 +26,7 @@ import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { ChatsService } from './chats.service';
 import { CreateChatDto } from './dto/create-chat.dto';
 import { QueryChatsDto } from './dto/query-chats.dto';
+import { UpdateChatDto } from './dto/update-chat.dto';
 
 @ApiTags('Chats (JWT)')
 @ApiBearerAuth('JWT')
@@ -60,6 +62,19 @@ export class ChatsController {
   })
   findOne(@CurrentUser() user: AuthUser, @Param('id') id: string) {
     return this.chatsService.findOne(user, id);
+  }
+
+  @Patch(':id')
+  @ApiOperation({
+    summary: 'Переименовать чат',
+    description: 'Роли: USER или ADMIN. Переименовывать может владелец или администратор.',
+  })
+  update(
+    @CurrentUser() user: AuthUser,
+    @Param('id') id: string,
+    @Body() dto: UpdateChatDto,
+  ) {
+    return this.chatsService.update(user, id, dto);
   }
 
   @Delete(':id')
