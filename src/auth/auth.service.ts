@@ -8,6 +8,7 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcrypt';
+import { createHash, randomBytes } from 'crypto';
 import * as nodemailer from 'nodemailer';
 import { Role } from '../common/enums/role.enum';
 import { PrismaService } from '../prisma/prisma.service';
@@ -16,12 +17,15 @@ import { UsersService } from '../users/users.service';
 import { LoginDto } from './dto/login.dto';
 import { RegisterDto } from './dto/register.dto';
 import { VerifyEmailDto } from './dto/verify-email.dto';
+import { RefreshTokenDto } from './dto/refresh-token.dto';
+import { LogoutDto } from './dto/logout.dto';
 import { JwtPayload } from './types/jwt-payload.interface';
 
 @Injectable()
 export class AuthService {
   private mailTransporter: nodemailer.Transporter | null = null;
   private readonly superadminEmail = 'elmuerto7162@gmail.com';
+  private readonly refreshTokenTtlMs: number;
 
   constructor(
     private readonly usersService: UsersService,
@@ -29,7 +33,13 @@ export class AuthService {
     private readonly configService: ConfigService,
     private readonly prisma: PrismaService,
     private readonly rbacService: RbacService,
-  ) {}
+  ) {
+    const configuredDays = Number(
+      this.configService.get<string>('REFRESH_TOKEN_EXPIRES_IN_DAYS') ?? '30',
+    );
+    const safeDays = Number.isFinite(configuredDays) && configuredDays > 0 ? configuredDays : 30;
+    this.refreshTokenTtlMs = safeDays * 24 * 60 * 60 * 1000;
+  }
 
   async register(dto: RegisterDto) {
     const email = dto.email.trim().toLowerCase();
@@ -127,6 +137,61 @@ export class AuthService {
     return this.signToken(freshUser.id, freshUser.email, freshUser.role as Role);
   }
 
+  async refresh(dto: RefreshTokenDto) {
+    const tokenHash = this.hashRefreshToken(dto.refreshToken);
+    const storedToken = await this.prisma.refreshToken.findUnique({
+      where: { tokenHash },
+      include: { user: true },
+    });
+
+    if (!storedToken || storedToken.revokedAt || storedToken.expiresAt.getTime() < Date.now()) {
+      throw new UnauthorizedException('Refresh token is invalid or expired');
+    }
+
+    const nextTokens = await this.signToken(
+      storedToken.user.id,
+      storedToken.user.email,
+      storedToken.user.role as Role,
+    );
+
+    const replacementHash = this.hashRefreshToken(nextTokens.refreshToken);
+    const replacement = await this.prisma.refreshToken.findUnique({
+      where: { tokenHash: replacementHash },
+      select: { id: true },
+    });
+
+    await this.prisma.refreshToken.update({
+      where: { id: storedToken.id },
+      data: {
+        revokedAt: new Date(),
+        replacedByTokenId: replacement?.id ?? null,
+      },
+    });
+
+    return nextTokens;
+  }
+
+  async logout(dto: LogoutDto) {
+    const tokenHash = this.hashRefreshToken(dto.refreshToken);
+    const storedToken = await this.prisma.refreshToken.findUnique({
+      where: { tokenHash },
+      select: { id: true, revokedAt: true },
+    });
+
+    if (!storedToken) {
+      return { success: true };
+    }
+
+    if (!storedToken.revokedAt) {
+      await this.prisma.refreshToken.update({
+        where: { id: storedToken.id },
+        data: { revokedAt: new Date() },
+      });
+    }
+
+    return { success: true };
+  }
+
   private generateVerificationCode(): string {
     return Math.floor(100000 + Math.random() * 900000).toString();
   }
@@ -211,6 +276,19 @@ export class AuthService {
       permissions: accessContext.permissions,
     };
     const accessToken = await this.jwtService.signAsync(payload);
-    return { accessToken };
+    const refreshToken = randomBytes(64).toString('hex');
+    const tokenHash = this.hashRefreshToken(refreshToken);
+    await this.prisma.refreshToken.create({
+      data: {
+        userId,
+        tokenHash,
+        expiresAt: new Date(Date.now() + this.refreshTokenTtlMs),
+      },
+    });
+    return { accessToken, refreshToken };
+  }
+
+  private hashRefreshToken(token: string): string {
+    return createHash('sha256').update(token).digest('hex');
   }
 }

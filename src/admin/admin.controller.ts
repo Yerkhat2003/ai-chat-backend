@@ -3,13 +3,16 @@ import {
   Controller,
   Delete,
   Get,
+  MessageEvent,
   Param,
   Patch,
   Post,
   Query,
+  Sse,
   UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { interval, from, map, startWith, switchMap } from 'rxjs';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import {
   AuthUser,
@@ -37,6 +40,24 @@ export class AdminController {
   })
   getStats() {
     return this.adminService.getStats();
+  }
+
+  @Sse('stats/stream')
+  @RequirePermissions('admin.stats.view')
+  @ApiOperation({
+    summary: 'Stream admin analytics',
+  })
+  streamStats() {
+    return interval(5000).pipe(
+      startWith(0),
+      switchMap(() => from(this.adminService.getStats())),
+      map(
+        (payload): MessageEvent => ({
+          type: 'stats',
+          data: payload,
+        }),
+      ),
+    );
   }
 
   @Get('permissions')
@@ -98,6 +119,16 @@ export class AdminController {
   })
   getUsers(@Query('search') search?: string) {
     return this.adminService.listUsers(search);
+  }
+
+  @Get('audit-logs')
+  @RequirePermissions('audit.view')
+  @ApiOperation({
+    summary: 'List audit logs',
+  })
+  getAuditLogs(@Query('limit') limit?: string) {
+    const parsedLimit = limit ? Number(limit) : undefined;
+    return this.adminService.listAuditLogs(parsedLimit);
   }
 
   @Post('users/:id/roles')

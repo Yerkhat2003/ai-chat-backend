@@ -5,6 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { Role } from '@prisma/client';
+import { AuditService } from '../audit/audit.service';
 import { AuthUser } from '../common/decorators/current-user.decorator';
 import { PrismaService } from '../prisma/prisma.service';
 import { AssignUserRoleDto } from './dto/assign-user-role.dto';
@@ -20,7 +21,10 @@ type DailyPoint = {
 export class AdminService {
   private readonly superadminEmail = 'elmuerto7162@gmail.com';
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly auditService: AuditService,
+  ) {}
 
   async getStats() {
     const [
@@ -205,6 +209,10 @@ export class AdminService {
     });
   }
 
+  listAuditLogs(limit?: number) {
+    return this.auditService.list(limit ?? 100);
+  }
+
   async createRole(actor: AuthUser, dto: CreateRbacRoleDto) {
     const name = dto.name.trim().toUpperCase();
     if (name === 'SUPERADMIN') {
@@ -219,7 +227,20 @@ export class AdminService {
     });
 
     await this.applyRolePermissions(role.id, dto.permissionKeys);
-    return this.getRoleById(role.id);
+    const createdRole = await this.getRoleById(role.id);
+    await this.auditService.log({
+      actorId: actor.userId,
+      action: 'rbac.role.create',
+      resourceType: 'rbacRole',
+      resourceId: role.id,
+      metadata: {
+        roleName: createdRole.name,
+        permissionKeys: createdRole.permissions.map(
+          (relation) => relation.permission.key,
+        ),
+      },
+    });
+    return createdRole;
   }
 
   async updateRole(actor: AuthUser, roleId: string, dto: UpdateRbacRoleDto) {
@@ -244,7 +265,20 @@ export class AdminService {
       await this.applyRolePermissions(roleId, dto.permissionKeys);
     }
 
-    return this.getRoleById(roleId);
+    const updatedRole = await this.getRoleById(roleId);
+    await this.auditService.log({
+      actorId: actor.userId,
+      action: 'rbac.role.update',
+      resourceType: 'rbacRole',
+      resourceId: roleId,
+      metadata: {
+        roleName: updatedRole.name,
+        permissionKeys: updatedRole.permissions.map(
+          (relation) => relation.permission.key,
+        ),
+      },
+    });
+    return updatedRole;
   }
 
   async deleteRole(actor: AuthUser, roleId: string) {
@@ -253,6 +287,15 @@ export class AdminService {
     this.assertCanManageRole(actor, role.name);
 
     await this.prisma.rbacRole.delete({ where: { id: roleId } });
+    await this.auditService.log({
+      actorId: actor.userId,
+      action: 'rbac.role.delete',
+      resourceType: 'rbacRole',
+      resourceId: roleId,
+      metadata: {
+        roleName: role.name,
+      },
+    });
     return { success: true };
   }
 
@@ -286,7 +329,18 @@ export class AdminService {
     });
 
     await this.refreshLegacyUserRole(user.id, user.email);
-    return this.getUserById(user.id);
+    const updatedUser = await this.getUserById(user.id);
+    await this.auditService.log({
+      actorId: actor.userId,
+      action: 'rbac.userRole.assign',
+      resourceType: 'user',
+      resourceId: user.id,
+      metadata: {
+        targetEmail: user.email,
+        roleName: role.name,
+      },
+    });
+    return updatedUser;
   }
 
   async removeRoleFromUser(actor: AuthUser, userId: string, roleId: string) {
@@ -319,7 +373,18 @@ export class AdminService {
     });
 
     await this.refreshLegacyUserRole(user.id, user.email);
-    return this.getUserById(user.id);
+    const updatedUser = await this.getUserById(user.id);
+    await this.auditService.log({
+      actorId: actor.userId,
+      action: 'rbac.userRole.remove',
+      resourceType: 'user',
+      resourceId: user.id,
+      metadata: {
+        targetEmail: user.email,
+        roleName: role.name,
+      },
+    });
+    return updatedUser;
   }
 
   private async applyRolePermissions(

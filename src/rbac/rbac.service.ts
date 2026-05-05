@@ -15,6 +15,7 @@ const ADMIN_FALLBACK_PERMISSIONS = [
   'users.roles.assign',
   'users.roles.remove',
   'roles.view',
+  'audit.view',
 ];
 
 @Injectable()

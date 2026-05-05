@@ -16,8 +16,10 @@ model User {
   emailVerified             Boolean   @default(false)
   emailVerificationCode     String?
   emailVerificationExpiresAt DateTime?
+  refreshTokens             RefreshToken[]
   chats                     Chat[]
   assignedRoles             UserRole[]
+  auditLogs                 AuditLog[] @relation("AuditActor")
   createdAt                 DateTime  @default(now())
 }
 
@@ -38,9 +40,22 @@ model Message {
   role      MessageRole
   chatId    String
   chat      Chat        @relation(fields: [chatId], references: [id], onDelete: Cascade)
+  edits     MessageEdit[]
+  isEdited  Boolean     @default(false)
+  editedAt  DateTime?
   createdAt DateTime    @default(now())
 
   @@index([chatId])
+}
+
+model MessageEdit {
+  id            String   @id @default(uuid())
+  messageId      String
+  previousContent String
+  editedAt       DateTime @default(now())
+  message        Message  @relation(fields: [messageId], references: [id], onDelete: Cascade)
+
+  @@index([messageId])
 }
 
 model RbacRole {
@@ -82,6 +97,35 @@ model UserRole {
 
   @@id([userId, roleId])
   @@index([roleId])
+}
+
+model AuditLog {
+  id           String   @id @default(uuid())
+  actorId      String?
+  action       String
+  resourceType String
+  resourceId   String?
+  metadata     Json?
+  createdAt    DateTime @default(now())
+  actor        User?    @relation("AuditActor", fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([actorId])
+  @@index([resourceType, resourceId])
+  @@index([createdAt])
+}
+
+model RefreshToken {
+  id                String    @id @default(uuid())
+  userId            String
+  tokenHash         String    @unique
+  expiresAt         DateTime
+  revokedAt         DateTime?
+  replacedByTokenId String?
+  createdAt         DateTime  @default(now())
+  user              User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
 }
 
 enum Role {

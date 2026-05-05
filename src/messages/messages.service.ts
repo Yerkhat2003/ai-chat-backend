@@ -6,9 +6,11 @@ import {
 } from '@nestjs/common';
 import { MessageRole, Role } from '@prisma/client';
 import { GoogleGenAI } from '@google/genai';
+import { AuditService } from '../audit/audit.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuthUser } from '../common/decorators/current-user.decorator';
 import { CreateMessageDto } from './dto/create-message.dto';
+import { UpdateMessageDto } from './dto/update-message.dto';
 
 @Injectable()
 export class MessagesService {
@@ -16,7 +18,10 @@ export class MessagesService {
   private readonly modelName: string;
   private readonly memoryWindow = 5;
 
-  constructor(private readonly prisma: PrismaService) {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly auditService: AuditService,
+  ) {
     const apiKey = process.env.GEMINI_API_KEY;
     this.genai = apiKey ? new GoogleGenAI({ apiKey }) : null;
     this.modelName = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
@@ -88,6 +93,90 @@ export class MessagesService {
         content: fullReply.trim() || 'No response from the model.',
         role: MessageRole.AI,
       },
+    });
+  }
+
+  async update(user: AuthUser, messageId: string, dto: UpdateMessageDto) {
+    const message = await this.prisma.message.findUnique({
+      where: { id: messageId },
+      include: {
+        chat: true,
+      },
+    });
+    if (!message) {
+      throw new NotFoundException('Message not found');
+    }
+
+    if (message.role !== MessageRole.USER) {
+      throw new BadRequestException('Only USER messages can be edited');
+    }
+
+    if (
+      !this.isElevatedRole(user.role as Role) &&
+      message.chat.userId !== user.userId
+    ) {
+      throw new ForbiddenException('Access denied');
+    }
+
+    const nextContent = dto.content.trim();
+    if (!nextContent) {
+      throw new BadRequestException('Message content cannot be empty');
+    }
+    if (nextContent === message.content) {
+      return message;
+    }
+
+    const updated = await this.prisma.$transaction(async (tx) => {
+      await tx.messageEdit.create({
+        data: {
+          messageId: message.id,
+          previousContent: message.content,
+        },
+      });
+      return tx.message.update({
+        where: { id: message.id },
+        data: {
+          content: nextContent,
+          isEdited: true,
+          editedAt: new Date(),
+        },
+      });
+    });
+
+    await this.auditService.log({
+      actorId: user.userId,
+      action: 'message.edit',
+      resourceType: 'message',
+      resourceId: message.id,
+      metadata: {
+        chatId: message.chatId,
+      },
+    });
+
+    return updated;
+  }
+
+  async getEditHistory(user: AuthUser, messageId: string) {
+    const message = await this.prisma.message.findUnique({
+      where: { id: messageId },
+      include: {
+        chat: true,
+      },
+    });
+    if (!message) {
+      throw new NotFoundException('Message not found');
+    }
+
+    if (
+      !this.isElevatedRole(user.role as Role) &&
+      message.chat.userId !== user.userId
+    ) {
+      throw new ForbiddenException('Access denied');
+    }
+
+    return this.prisma.messageEdit.findMany({
+      where: { messageId },
+      orderBy: { editedAt: 'desc' },
     });
   }
 

@@ -14,6 +14,7 @@ const PERMISSIONS = [
   { key: 'users.view', description: 'View users list and role mapping' },
   { key: 'users.roles.assign', description: 'Assign roles to users' },
   { key: 'users.roles.remove', description: 'Remove roles from users' },
+  { key: 'audit.view', description: 'View audit trail of privileged actions' },
 ];
 
 const SYSTEM_ROLES = [
@@ -34,13 +35,14 @@ const SYSTEM_ROLES = [
       'users.roles.assign',
       'users.roles.remove',
       'roles.view',
+      'audit.view',
     ],
   },
   {
     name: 'ANALYST',
     description: 'Read-only analytics role',
     isImmutable: false,
-    permissionKeys: ['analytics.view', 'admin.stats.view'],
+    permissionKeys: ['analytics.view', 'admin.stats.view', 'audit.view'],
   },
 ];
 
