@@ -24,12 +24,13 @@ model User {
 }
 
 model Chat {
-  id        String    @id @default(uuid())
+  id        String     @id @default(uuid())
   title     String
   userId    String
-  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
   messages  Message[]
-  createdAt DateTime  @default(now())
+  share     ChatShare?
+  createdAt DateTime   @default(now())
 
   @@index([userId])
 }
@@ -126,6 +127,18 @@ model RefreshToken {
 
   @@index([userId])
   @@index([expiresAt])
+}
+
+model ChatShare {
+  id          String   @id @default(uuid())
+  chatId       String   @unique
+  token        String   @unique
+  createdById  String
+  createdAt    DateTime @default(now())
+  chat         Chat     @relation(fields: [chatId], references: [id], onDelete: Cascade)
+
+  @@index([token])
+  @@index([createdById])
 }
 
 enum Role {

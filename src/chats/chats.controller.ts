@@ -77,6 +77,15 @@ export class ChatsController {
     return this.chatsService.update(user, id, dto);
   }
 
+  @Post(':id/share')
+  @ApiOperation({
+    summary: 'Create or get share link',
+    description: 'Returns a public read-only link token for the chat.',
+  })
+  createShareLink(@CurrentUser() user: AuthUser, @Param('id') id: string) {
+    return this.chatsService.createShareLink(user, id);
+  }
+
   @Delete(':id')
   @ApiOperation({
     summary: 'Удалить чат',
