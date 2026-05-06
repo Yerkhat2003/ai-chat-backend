@@ -14,6 +14,8 @@ import { UpdateChatDto } from './dto/update-chat.dto';
 @Injectable()
 export class ChatsService {
   constructor(private readonly prisma: PrismaService) {}
+  private readonly sharedPresenceTtlMs = 25_000;
+  private readonly sharedPresence = new Map<string, Map<string, number>>();
 
   private isElevatedRole(role: Role): boolean {
     return role === Role.ADMIN || role === Role.SUPERADMIN;
@@ -159,6 +161,39 @@ export class ChatsService {
     };
   }
 
+  async pinMessage(user: AuthUser, chatId: string, messageId: string | null) {
+    const chat = await this.prisma.chat.findUnique({ where: { id: chatId } });
+    if (!chat) {
+      throw new NotFoundException('Chat not found');
+    }
+
+    if (!this.isElevatedRole(user.role as Role) && chat.userId !== user.userId) {
+      throw new ForbiddenException('Access denied');
+    }
+
+    if (!messageId) {
+      const updated = await this.prisma.chat.update({
+        where: { id: chatId },
+        data: { pinnedMessageId: null },
+      });
+      return { pinnedMessageId: updated.pinnedMessageId };
+    }
+
+    const message = await this.prisma.message.findUnique({
+      where: { id: messageId },
+      select: { id: true, chatId: true },
+    });
+    if (!message || message.chatId !== chatId) {
+      throw new NotFoundException('Message not found in this chat');
+    }
+
+    const updated = await this.prisma.chat.update({
+      where: { id: chatId },
+      data: { pinnedMessageId: messageId },
+    });
+    return { pinnedMessageId: updated.pinnedMessageId };
+  }
+
   async findSharedByToken(token: string) {
     const shared = await this.prisma.chatShare.findUnique({
       where: { token },
@@ -180,6 +215,7 @@ export class ChatsService {
     return {
       id: shared.chat.id,
       title: shared.chat.title,
+      pinnedMessageId: shared.chat.pinnedMessageId,
       createdAt: shared.chat.createdAt,
       messages: shared.chat.messages.map((message) => ({
         id: message.id,
@@ -190,5 +226,30 @@ export class ChatsService {
         editedAt: message.editedAt,
       })),
     };
+  }
+
+  registerSharedPresence(token: string, viewerKey: string) {
+    const now = Date.now();
+    const tokenMap = this.sharedPresence.get(token) ?? new Map<string, number>();
+    tokenMap.set(viewerKey, now);
+    this.sharedPresence.set(token, tokenMap);
+    this.pruneSharedPresence(tokenMap, now);
+    return { viewers: tokenMap.size };
+  }
+
+  getSharedPresence(token: string) {
+    const now = Date.now();
+    const tokenMap = this.sharedPresence.get(token);
+    if (!tokenMap) return { viewers: 0 };
+    this.pruneSharedPresence(tokenMap, now);
+    return { viewers: tokenMap.size };
+  }
+
+  private pruneSharedPresence(tokenMap: Map<string, number>, now: number) {
+    for (const [key, lastSeenAt] of tokenMap.entries()) {
+      if (now - lastSeenAt > this.sharedPresenceTtlMs) {
+        tokenMap.delete(key);
+      }
+    }
   }
 }

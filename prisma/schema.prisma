@@ -24,15 +24,17 @@ model User {
 }
 
 model Chat {
-  id        String     @id @default(uuid())
-  title     String
-  userId    String
-  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
-  messages  Message[]
-  share     ChatShare?
-  createdAt DateTime   @default(now())
+  id              String     @id @default(uuid())
+  title           String
+  userId          String
+  pinnedMessageId String?
+  user            User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  messages        Message[]
+  share           ChatShare?
+  createdAt       DateTime   @default(now())
 
   @@index([userId])
+  @@index([pinnedMessageId])
 }
 
 model Message {

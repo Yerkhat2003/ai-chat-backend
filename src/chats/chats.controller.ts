@@ -27,6 +27,7 @@ import { ChatsService } from './chats.service';
 import { CreateChatDto } from './dto/create-chat.dto';
 import { QueryChatsDto } from './dto/query-chats.dto';
 import { UpdateChatDto } from './dto/update-chat.dto';
+import { PinChatMessageDto } from './dto/pin-chat-message.dto';
 
 @ApiTags('Chats (JWT)')
 @ApiBearerAuth('JWT')
@@ -84,6 +85,19 @@ export class ChatsController {
   })
   createShareLink(@CurrentUser() user: AuthUser, @Param('id') id: string) {
     return this.chatsService.createShareLink(user, id);
+  }
+
+  @Patch(':id/pin')
+  @ApiOperation({
+    summary: 'Pin message in chat',
+    description: 'Pins one message as chat highlight. Pass null/empty messageId to clear.',
+  })
+  pinMessage(
+    @CurrentUser() user: AuthUser,
+    @Param('id') id: string,
+    @Body() dto: PinChatMessageDto,
+  ) {
+    return this.chatsService.pinMessage(user, id, dto.messageId ?? null);
   }
 
   @Delete(':id')
